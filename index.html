@@ -1,595 +1,728 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Confounders in Regression — Interactive Teaching Tool</title>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>What Predicts Absenteeism? — Confounding Overview</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Crimson+Pro:wght@600;700;800&display=swap" rel="stylesheet" />
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { background: linear-gradient(160deg, #0d1117 0%, #111822 40%, #0f1a24 100%); min-height: 100vh; }
-  button { font-family: 'DM Sans', sans-serif; }
+  body { background: #10141a; }
+  button { font-family: inherit; }
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script type="text/babel">
-const { useState, useMemo, useCallback } = React;
+const { useState } = React;
 
-const SCENARIOS = [
+const VARS = [
+  { key: "absentee", label: "Absenteeism", unit: "days", mean: 6.34, sd: 1.52, desc: "Average days absent per student", role: "outcome" },
+  { key: "nonwhite", label: "% Non-White", unit: "%", mean: 54.55, sd: 6.39, desc: "Percentage of non-white students", role: "predictor" },
+  { key: "lunch", label: "Free Lunch %", unit: "%", mean: 44.56, sd: 9.61, desc: "Percentage eligible for free/reduced lunch", role: "predictor" },
+  { key: "IEP", label: "IEP %", unit: "%", mean: 14.89, sd: 3.23, desc: "Percentage with Individualized Education Programs", role: "predictor" },
+  { key: "GPA", label: "GPA", unit: "pts", mean: 1.99, sd: 0.34, desc: "Average student GPA", role: "predictor" },
+  { key: "change", label: "Score Change", unit: "pts", mean: 3.98, sd: 0.42, desc: "Change in assessment scores", role: "predictor" },
+  { key: "income", label: "Income", unit: "$", mean: 59812, sd: 14170, desc: "Median household income in school area", role: "predictor" },
+];
+
+const CORR = {
+  absentee:  { absentee: 1.000, nonwhite: 0.183, lunch: 0.409, IEP: 0.266, GPA: -0.118, change: -0.020, income: -0.477 },
+  nonwhite:  { absentee: 0.183, nonwhite: 1.000, lunch: 0.732, IEP: 0.306, GPA: -0.345, change: 0.492, income: -0.223 },
+  lunch:     { absentee: 0.409, nonwhite: 0.732, lunch: 1.000, IEP: 0.424, GPA: -0.491, change: 0.317, income: -0.408 },
+  IEP:       { absentee: 0.266, nonwhite: 0.306, lunch: 0.424, IEP: 1.000, GPA: 0.260, change: -0.049, income: 0.550 },
+  GPA:       { absentee: -0.118, nonwhite: -0.345, lunch: -0.491, IEP: 0.260, GPA: 1.000, change: -0.236, income: 0.615 },
+  change:    { absentee: -0.020, nonwhite: 0.492, lunch: 0.317, IEP: -0.049, GPA: -0.236, change: 1.000, income: -0.144 },
+  income:    { absentee: -0.477, nonwhite: -0.223, lunch: -0.408, IEP: 0.550, GPA: 0.615, change: -0.144, income: 1.000 },
+};
+
+const CONFOUNDING_SCENARIOS = [
   {
-    id: "ice-cream",
-    title: "Ice Cream & Drowning",
-    domain: "Classic Example",
-    x: "Ice Cream Sales",
-    y: "Drowning Deaths",
-    confounder: "Temperature",
-    xUnit: "gallons sold",
-    yUnit: "deaths",
-    description:
-      "A naive regression of drowning deaths on ice cream sales shows a strong positive relationship. But does ice cream cause drowning?",
-    explanation:
-      "Temperature drives both ice cream sales (people buy more when it's hot) and drowning deaths (more people swim when it's hot). Once we control for temperature, the apparent relationship between ice cream and drowning disappears.",
-    trueEffect: 0,
-    confoundStrengthX: 0.8,
-    confoundStrengthY: 0.75,
-    noise: 0.3,
+    id: "lunch-absent",
+    title: "Free Lunch % \u2192 Absenteeism",
+    subtitle: "Confounded by Income",
+    x: "lunch", y: "absentee", z: "income",
+    naive_r: 0.409,
+    description: "Schools with higher free lunch eligibility have notably higher absenteeism (r = +0.41). But income confounds this relationship: lower-income areas have both more free-lunch-eligible students (r = \u22120.41) and higher absenteeism (r = \u22120.48). Since income drives both variables in the same direction, the naive estimate likely overstates how much free lunch % itself predicts absenteeism. Controlling for income would shrink this coefficient.",
+    bias_direction: "Upward bias \u2014 the apparent effect of free lunch % on absenteeism is inflated by shared dependence on income",
+    policy_note: "A policymaker looking at this naive correlation might conclude that lunch program eligibility itself drives absenteeism. In reality, the underlying poverty (captured by income) is the stronger driver. Interventions should target economic barriers, not lunch program enrollment.",
+    color: "#5a9ee8",
   },
   {
-    id: "police",
-    title: "Police Spending & Crime",
-    domain: "Policy",
-    x: "Police Budget ($M)",
-    y: "Crime Rate",
-    confounder: "Poverty Rate",
-    xUnit: "$M",
-    yUnit: "per 100k",
-    description:
-      "Cities with higher police budgets often have higher crime rates. Does more policing cause more crime?",
-    explanation:
-      "Poverty drives both outcomes: high-poverty areas tend to have more crime AND more police spending in response. The confounded estimate is misleading. Controlling for poverty reveals a modest negative effect of police spending on crime.",
-    trueEffect: -0.3,
-    confoundStrengthX: 0.7,
-    confoundStrengthY: 0.85,
-    noise: 0.35,
+    id: "iep-absent",
+    title: "IEP % \u2192 Absenteeism",
+    subtitle: "Confounded by Income",
+    x: "IEP", y: "absentee", z: "income",
+    naive_r: 0.266,
+    description: "Schools with more IEP students appear to have higher absenteeism (r = +0.27). But income confounds in a surprising way: wealthier districts identify more IEP students (r = +0.55) AND have lower absenteeism (r = \u22120.48). Income pulls IEP and absenteeism in opposite directions, meaning the naive positive correlation understates \u2014 or may even reverse \u2014 the true direct relationship. More IEP students may actually be associated with higher absenteeism once income\u2019s protective effect is removed.",
+    bias_direction: "Suppression bias \u2014 income masks the true (likely stronger positive) effect of IEP % on absenteeism",
+    policy_note: "The naive estimate is misleading because wealthier districts both identify more IEP students and have resources that reduce absenteeism. Without controlling for income, you\u2019d underestimate the absenteeism challenges schools face from serving more IEP students.",
+    color: "#c77aad",
   },
   {
-    id: "hospital",
-    title: "Hospital Size & Mortality",
-    domain: "Health Policy",
-    x: "Hospital Bed Count",
-    y: "Patient Mortality Rate",
-    confounder: "Case Severity Mix",
-    xUnit: "beds",
-    yUnit: "% mortality",
-    description:
-      "Larger hospitals appear to have higher mortality rates. Should policy discourage large hospitals?",
-    explanation:
-      "Larger hospitals attract more severe, complex cases (trauma centers, transplant programs). Case severity drives both hospital size and mortality. Adjusting for severity often reveals that larger hospitals actually have better outcomes.",
-    trueEffect: -0.25,
-    confoundStrengthX: 0.75,
-    confoundStrengthY: 0.8,
-    noise: 0.3,
+    id: "nonwhite-absent",
+    title: "% Non-White \u2192 Absenteeism",
+    subtitle: "Confounded by Free Lunch %",
+    x: "nonwhite", y: "absentee", z: "lunch",
+    naive_r: 0.183,
+    description: "The correlation between racial composition and absenteeism is modest (r = +0.18). But % non-white is strongly correlated with free lunch % (r = +0.73), which itself strongly predicts absenteeism (r = +0.41). Much of the apparent demographic effect on absenteeism likely flows through poverty concentration. Once you control for free lunch %, the direct nonwhite \u2192 absenteeism relationship may weaken substantially or disappear.",
+    bias_direction: "Upward bias \u2014 poverty (proxied by free lunch %) accounts for much of the apparent racial composition effect",
+    policy_note: "This is a critical confound for equity-focused policy. Attributing absenteeism to demographic composition without controlling for economic disadvantage would misdiagnose the problem. The data suggests poverty concentration, not racial composition per se, is the operative factor.",
+    color: "#7ac77a",
   },
   {
-    id: "education",
-    title: "Class Size & Test Scores",
-    domain: "Education Policy",
-    x: "Class Size",
-    y: "Test Scores",
-    confounder: "School District Wealth",
-    xUnit: "students",
-    yUnit: "avg score",
-    description:
-      "Some studies find smaller classes correlate with higher test scores. But is the relationship causal?",
-    explanation:
-      "Wealthier districts can afford smaller classes AND their students tend to score higher due to other advantages (tutoring, resources, stability). District wealth confounds the relationship, making the class-size effect appear larger than it truly is.",
-    trueEffect: -0.15,
-    confoundStrengthX: -0.7,
-    confoundStrengthY: 0.8,
-    noise: 0.35,
+    id: "gpa-absent",
+    title: "GPA \u2192 Absenteeism",
+    subtitle: "Confounded by Income",
+    x: "GPA", y: "absentee", z: "income",
+    naive_r: -0.118,
+    description: "The naive correlation between GPA and absenteeism is surprisingly weak (r = \u22120.12). This is a textbook case of suppression: income strongly predicts both higher GPA (r = +0.62) and lower absenteeism (r = \u22120.48). Because income pushes GPA up and absenteeism down simultaneously, it creates a spurious negative pull that partially cancels out the true GPA \u2192 absenteeism relationship. Controlling for income would likely reveal a stronger negative association.",
+    bias_direction: "Attenuation / suppression \u2014 the true negative effect of low GPA on absenteeism is stronger than r = \u22120.12 suggests",
+    policy_note: "If you only looked at the naive correlation, you might dismiss GPA as a weak predictor of absenteeism. But the suppression by income means the true academic-engagement pathway is being masked. Schools focusing on academic engagement may see larger absenteeism benefits than the raw data suggests.",
+    color: "#e8835a",
   },
 ];
 
-function seededRandom(seed) {
-  let s = seed;
-  return () => {
-    s = (s * 16807 + 0) % 2147483647;
-    return s / 2147483647;
-  };
+function corrColor(r) {
+  const abs = Math.abs(r);
+  if (r > 0) return "rgba(70, 140, 210, " + (0.15 + abs * 0.75) + ")";
+  return "rgba(210, 90, 70, " + (0.15 + abs * 0.75) + ")";
 }
 
-function generateData(scenario, n = 80) {
-  const rand = seededRandom(scenario.id.length * 1000 + 42);
-  const gauss = () => {
-    let u = 0, v = 0;
-    while (u === 0) u = rand();
-    while (v === 0) v = rand();
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-  };
-  const points = [];
-  for (let i = 0; i < n; i++) {
-    const z = gauss();
-    const x = scenario.confoundStrengthX * z + scenario.noise * gauss();
-    const y = scenario.trueEffect * x + scenario.confoundStrengthY * z + scenario.noise * gauss();
-    points.push({ x, y, z });
-  }
-  return points;
+function corrText(r) {
+  return Math.abs(r) > 0.4 ? "#fff" : "rgba(255,255,255,0.7)";
 }
 
-function linearRegression(points, key = "x") {
-  const n = points.length;
-  const sumX = points.reduce((s, p) => s + p[key], 0);
-  const sumY = points.reduce((s, p) => s + p.y, 0);
-  const sumXY = points.reduce((s, p) => s + p[key] * p.y, 0);
-  const sumX2 = points.reduce((s, p) => s + p[key] * p[key], 0);
-  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
-  const intercept = (sumY - slope * sumX) / n;
-  return { slope, intercept };
-}
+function DAG({ scenario, size = 260 }) {
+  const cx = size / 2, cy = size / 2;
+  const r = size * 0.35;
+  const nodeR = 26;
 
-function multipleRegression(points) {
-  const n = points.length;
-  const mX = points.reduce((s, p) => s + p.x, 0) / n;
-  const mY = points.reduce((s, p) => s + p.y, 0) / n;
-  const mZ = points.reduce((s, p) => s + p.z, 0) / n;
-  let sxx = 0, szz = 0, sxy = 0, szy = 0, sxz = 0;
-  for (const p of points) {
-    const dx = p.x - mX, dy = p.y - mY, dz = p.z - mZ;
-    sxx += dx * dx;
-    szz += dz * dz;
-    sxy += dx * dy;
-    szy += dz * dy;
-    sxz += dx * dz;
-  }
-  const det = sxx * szz - sxz * sxz;
-  const bX = (szz * sxy - sxz * szy) / det;
-  return { slopeX: bX };
-}
+  const xNode = { x: cx - r * 0.85, y: cy + r * 0.5 };
+  const yNode = { x: cx + r * 0.85, y: cy + r * 0.5 };
+  const zNode = { x: cx, y: cy - r * 0.6 };
 
-function ScatterPlot({ data, width, height, showConfounder, scenario, controlled }) {
-  const pad = { top: 20, right: 20, bottom: 40, left: 50 };
-  const w = width - pad.left - pad.right;
-  const h = height - pad.top - pad.bottom;
+  const xVar = VARS.find(v => v.key === scenario.x);
+  const zVar = VARS.find(v => v.key === scenario.z);
 
-  const xExt = useMemo(() => {
-    const xs = data.map((d) => d.x);
-    const mn = Math.min(...xs), mx = Math.max(...xs);
-    const buf = (mx - mn) * 0.1;
-    return [mn - buf, mx + buf];
-  }, [data]);
-
-  const yExt = useMemo(() => {
-    const ys = data.map((d) => d.y);
-    const mn = Math.min(...ys), mx = Math.max(...ys);
-    const buf = (mx - mn) * 0.1;
-    return [mn - buf, mx + buf];
-  }, [data]);
-
-  const zExt = useMemo(() => {
-    const zs = data.map((d) => d.z);
-    return [Math.min(...zs), Math.max(...zs)];
-  }, [data]);
-
-  const sx = (v) => pad.left + ((v - xExt[0]) / (xExt[1] - xExt[0])) * w;
-  const sy = (v) => pad.top + h - ((v - yExt[0]) / (yExt[1] - yExt[0])) * h;
-
-  const getColor = (z) => {
-    if (!showConfounder) return "rgba(100, 140, 180, 0.6)";
-    const t = (z - zExt[0]) / (zExt[1] - zExt[0]);
-    const r = Math.round(40 + t * 200);
-    const g = Math.round(80 + (1 - Math.abs(t - 0.5) * 2) * 60);
-    const b = Math.round(200 - t * 160);
-    return `rgba(${r}, ${g}, ${b}, 0.7)`;
-  };
-
-  const naive = linearRegression(data, "x");
-  const multi = multipleRegression(data);
-  const lineY1 = naive.slope * xExt[0] + naive.intercept;
-  const lineY2 = naive.slope * xExt[1] + naive.intercept;
-
-  let controlledLine = null;
-  if (controlled) {
-    const mX = data.reduce((s, p) => s + p.x, 0) / data.length;
-    const mY = data.reduce((s, p) => s + p.y, 0) / data.length;
-    const intercept2 = mY - multi.slopeX * mX;
-    const ly1 = multi.slopeX * xExt[0] + intercept2;
-    const ly2 = multi.slopeX * xExt[1] + intercept2;
-    controlledLine = (
-      <line x1={sx(xExt[0])} y1={sy(ly1)} x2={sx(xExt[1])} y2={sy(ly2)}
-        stroke="rgba(100, 220, 160, 0.9)" strokeWidth={2.5} />
-    );
-  }
+  const rXZ = CORR[scenario.x][scenario.z];
+  const rZY = CORR[scenario.z][scenario.y];
+  const rXY = CORR[scenario.x][scenario.y];
 
   return (
-    <svg width={width} height={height} style={{ overflow: "visible", maxWidth: "100%" }}>
-      {[0.25, 0.5, 0.75].map((t) => (
-        <line key={`gx${t}`} x1={pad.left + w * t} y1={pad.top} x2={pad.left + w * t} y2={pad.top + h}
-          stroke="rgba(255,255,255,0.06)" strokeWidth={1} />
-      ))}
-      {[0.25, 0.5, 0.75].map((t) => (
-        <line key={`gy${t}`} x1={pad.left} y1={pad.top + h * t} x2={pad.left + w} y2={pad.top + h * t}
-          stroke="rgba(255,255,255,0.06)" strokeWidth={1} />
-      ))}
-      <line x1={pad.left} y1={pad.top + h} x2={pad.left + w} y2={pad.top + h} stroke="rgba(255,255,255,0.3)" />
-      <line x1={pad.left} y1={pad.top} x2={pad.left} y2={pad.top + h} stroke="rgba(255,255,255,0.3)" />
-      <text x={pad.left + w / 2} y={height - 4} textAnchor="middle" fill="rgba(255,255,255,0.5)" fontSize={11} fontFamily="'DM Sans', sans-serif">{scenario.x}</text>
-      <text x={14} y={pad.top + h / 2} textAnchor="middle" fill="rgba(255,255,255,0.5)" fontSize={11} fontFamily="'DM Sans', sans-serif"
-        transform={`rotate(-90, 14, ${pad.top + h / 2})`}>{scenario.y}</text>
-      <line x1={sx(xExt[0])} y1={sy(lineY1)} x2={sx(xExt[1])} y2={sy(lineY2)}
-        stroke={controlled ? "rgba(255,100,100,0.3)" : "rgba(255,100,100,0.8)"}
-        strokeWidth={controlled ? 1.5 : 2.5}
-        strokeDasharray={controlled ? "6 4" : "none"} />
-      {controlledLine}
-      {data.map((d, i) => (
-        <circle key={i} cx={sx(d.x)} cy={sy(d.y)} r={4.5}
-          fill={getColor(d.z)} stroke="rgba(255,255,255,0.15)" strokeWidth={0.5} />
-      ))}
-    </svg>
-  );
-}
-
-function DAGDiagram({ scenario, showConfounder, controlled }) {
-  const w = 320, h = 180;
-  const xPos = { x: 60, y: 130 };
-  const yPos = { x: 260, y: 130 };
-  const zPos = { x: 160, y: 30 };
-
-  return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ maxWidth: "100%" }}>
-      {showConfounder && (
-        <React.Fragment>
-          <defs>
-            <marker id="ah-conf" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-              <polygon points="0 0, 8 3, 0 6" fill={controlled ? "rgba(100,220,160,0.8)" : "rgba(255,180,80,0.8)"} />
-            </marker>
-          </defs>
-          <line x1={zPos.x - 30} y1={zPos.y + 20} x2={xPos.x + 20} y2={xPos.y - 20}
-            stroke={controlled ? "rgba(100,220,160,0.6)" : "rgba(255,180,80,0.7)"}
-            strokeWidth={2} markerEnd="url(#ah-conf)"
-            strokeDasharray={controlled ? "4 3" : "none"} />
-          <line x1={zPos.x + 30} y1={zPos.y + 20} x2={yPos.x - 20} y2={yPos.y - 20}
-            stroke={controlled ? "rgba(100,220,160,0.6)" : "rgba(255,180,80,0.7)"}
-            strokeWidth={2} markerEnd="url(#ah-conf)"
-            strokeDasharray={controlled ? "4 3" : "none"} />
-        </React.Fragment>
-      )}
+    <svg width={size} height={size} viewBox={"0 0 " + size + " " + size} style={{ maxWidth: "100%" }}>
       <defs>
-        <marker id="ah-main" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-          <polygon points="0 0, 8 3, 0 6" fill="rgba(100,140,180,0.9)" />
+        <marker id={"ah-" + scenario.id + "-conf"} markerWidth="7" markerHeight="5" refX="7" refY="2.5" orient="auto">
+          <polygon points="0 0, 7 2.5, 0 5" fill={scenario.color} opacity={0.8} />
+        </marker>
+        <marker id={"ah-" + scenario.id + "-main"} markerWidth="7" markerHeight="5" refX="7" refY="2.5" orient="auto">
+          <polygon points="0 0, 7 2.5, 0 5" fill="rgba(255,255,255,0.4)" />
         </marker>
       </defs>
-      <line x1={xPos.x + 35} y1={xPos.y} x2={yPos.x - 35} y2={yPos.y}
-        stroke="rgba(100,140,180,0.7)" strokeWidth={2} markerEnd="url(#ah-main)" />
-      <circle cx={xPos.x} cy={xPos.y} r={28} fill="rgba(100,140,180,0.15)" stroke="rgba(100,140,180,0.5)" strokeWidth={1.5} />
-      <text x={xPos.x} y={xPos.y + 1} textAnchor="middle" dominantBaseline="middle" fill="rgba(200,220,240,0.9)" fontSize={10} fontWeight={600} fontFamily="'DM Sans', sans-serif">X</text>
-      <text x={xPos.x} y={xPos.y + 42} textAnchor="middle" fill="rgba(255,255,255,0.4)" fontSize={9} fontFamily="'DM Sans', sans-serif">
-        {scenario.x.length > 14 ? scenario.x.slice(0, 14) + "\u2026" : scenario.x}
+
+      <line x1={zNode.x - 16} y1={zNode.y + 20} x2={xNode.x + 14} y2={xNode.y - 18}
+        stroke={scenario.color} strokeWidth={2} strokeOpacity={0.7}
+        markerEnd={"url(#ah-" + scenario.id + "-conf)"} />
+      <text x={(zNode.x + xNode.x) / 2 - 20} y={(zNode.y + xNode.y) / 2 - 2}
+        fontSize={9} fill={scenario.color} fontFamily="'IBM Plex Mono', monospace" textAnchor="end">
+        r={rXZ > 0 ? "+" : ""}{rXZ.toFixed(2)}
       </text>
-      <circle cx={yPos.x} cy={yPos.y} r={28} fill="rgba(100,140,180,0.15)" stroke="rgba(100,140,180,0.5)" strokeWidth={1.5} />
-      <text x={yPos.x} y={yPos.y + 1} textAnchor="middle" dominantBaseline="middle" fill="rgba(200,220,240,0.9)" fontSize={10} fontWeight={600} fontFamily="'DM Sans', sans-serif">Y</text>
-      <text x={yPos.x} y={yPos.y + 42} textAnchor="middle" fill="rgba(255,255,255,0.4)" fontSize={9} fontFamily="'DM Sans', sans-serif">
-        {scenario.y.length > 14 ? scenario.y.slice(0, 14) + "\u2026" : scenario.y}
+
+      <line x1={zNode.x + 16} y1={zNode.y + 20} x2={yNode.x - 14} y2={yNode.y - 18}
+        stroke={scenario.color} strokeWidth={2} strokeOpacity={0.7}
+        markerEnd={"url(#ah-" + scenario.id + "-conf)"} />
+      <text x={(zNode.x + yNode.x) / 2 + 20} y={(zNode.y + yNode.y) / 2 - 2}
+        fontSize={9} fill={scenario.color} fontFamily="'IBM Plex Mono', monospace" textAnchor="start">
+        r={rZY > 0 ? "+" : ""}{rZY.toFixed(2)}
       </text>
-      {showConfounder && (
-        <React.Fragment>
-          <circle cx={zPos.x} cy={zPos.y} r={28}
-            fill={controlled ? "rgba(100,220,160,0.1)" : "rgba(255,180,80,0.12)"}
-            stroke={controlled ? "rgba(100,220,160,0.5)" : "rgba(255,180,80,0.5)"}
-            strokeWidth={1.5} strokeDasharray={controlled ? "4 3" : "none"} />
-          <text x={zPos.x} y={zPos.y + 1} textAnchor="middle" dominantBaseline="middle"
-            fill={controlled ? "rgba(100,220,160,0.9)" : "rgba(255,180,80,0.9)"}
-            fontSize={10} fontWeight={600} fontFamily="'DM Sans', sans-serif">Z</text>
-          <text x={zPos.x} y={zPos.y + 42} textAnchor="middle"
-            fill={controlled ? "rgba(100,220,160,0.5)" : "rgba(255,180,80,0.5)"}
-            fontSize={9} fontFamily="'DM Sans', sans-serif">
-            {scenario.confounder.length > 16 ? scenario.confounder.slice(0, 16) + "\u2026" : scenario.confounder}
-          </text>
-        </React.Fragment>
-      )}
+
+      <line x1={xNode.x + nodeR + 4} y1={xNode.y} x2={yNode.x - nodeR - 4} y2={yNode.y}
+        stroke="rgba(255,255,255,0.25)" strokeWidth={1.5} strokeDasharray="5 3"
+        markerEnd={"url(#ah-" + scenario.id + "-main)"} />
+      <text x={cx} y={xNode.y + 20}
+        fontSize={9} fill="rgba(255,255,255,0.4)" fontFamily="'IBM Plex Mono', monospace" textAnchor="middle">
+        naive r={rXY > 0 ? "+" : ""}{rXY.toFixed(2)}
+      </text>
+
+      <circle cx={xNode.x} cy={xNode.y} r={nodeR} fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.25)" strokeWidth={1.5} />
+      <text x={xNode.x} y={xNode.y - 3} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.8)" fontSize={8} fontWeight={600} fontFamily="'IBM Plex Mono', monospace">X</text>
+      <text x={xNode.x} y={xNode.y + 10} textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize={6.5} fontFamily="'DM Sans', sans-serif">
+        {xVar.label.length > 12 ? xVar.label.slice(0, 12) + "\u2026" : xVar.label}
+      </text>
+
+      <circle cx={yNode.x} cy={yNode.y} r={nodeR} fill="rgba(232,180,100,0.1)" stroke="rgba(232,200,140,0.5)" strokeWidth={2} />
+      <text x={yNode.x} y={yNode.y - 3} textAnchor="middle" dominantBaseline="middle" fill="rgba(232,200,140,0.9)" fontSize={8} fontWeight={600} fontFamily="'IBM Plex Mono', monospace">Y</text>
+      <text x={yNode.x} y={yNode.y + 10} textAnchor="middle" fill="rgba(232,200,140,0.6)" fontSize={6.5} fontFamily="'DM Sans', sans-serif">
+        Absenteeism
+      </text>
+
+      <circle cx={zNode.x} cy={zNode.y} r={nodeR} fill={scenario.color + "18"} stroke={scenario.color} strokeWidth={1.5} strokeOpacity={0.6} />
+      <text x={zNode.x} y={zNode.y - 3} textAnchor="middle" dominantBaseline="middle" fill={scenario.color} fontSize={8} fontWeight={600} fontFamily="'IBM Plex Mono', monospace">Z</text>
+      <text x={zNode.x} y={zNode.y + 10} textAnchor="middle" fill={scenario.color} fontSize={6.5} fontFamily="'DM Sans', sans-serif" opacity={0.7}>
+        {zVar.label.length > 12 ? zVar.label.slice(0, 12) + "\u2026" : zVar.label}
+      </text>
     </svg>
   );
 }
 
-function CoefficientBar({ label, value, color, maxAbs }) {
-  const pct = Math.min(Math.abs(value) / maxAbs, 1) * 100;
-  const isNeg = value < 0;
-  const barStyle = {
-    position: "absolute",
-    width: `${pct / 2}%`,
-    height: "100%",
-    borderRadius: 4,
-    background: color,
-    transition: "all 0.4s ease",
-  };
-  if (isNeg) {
-    barStyle.right = `${50 - pct / 2}%`;
-  } else {
-    barStyle.left = "50%";
-  }
+function BarChart({ data, highlight }) {
+  const maxAbs = Math.max(...data.map(d => Math.abs(d.value)));
+  const barW = 220;
   return (
-    <div style={{ marginBottom: 10 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-        <span style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", fontFamily: "'DM Sans', sans-serif" }}>{label}</span>
-        <span style={{ fontSize: 12, color, fontWeight: 700, fontFamily: "'DM Mono', monospace" }}>
-          {"\u03B2"} = {value >= 0 ? "+" : ""}{value.toFixed(3)}
-        </span>
-      </div>
-      <div style={{ height: 8, borderRadius: 4, background: "rgba(255,255,255,0.06)", position: "relative", overflow: "hidden" }}>
-        <div style={barStyle} />
-        <div style={{ position: "absolute", left: "50%", top: 0, width: 1, height: "100%", background: "rgba(255,255,255,0.2)" }} />
-      </div>
+    <div>
+      {data.map(d => {
+        const pct = (Math.abs(d.value) / maxAbs) * 100;
+        const isNeg = d.value < 0;
+        const isHl = highlight && highlight === d.key;
+        return (
+          <div key={d.key} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <div style={{ width: 80, textAlign: "right", fontSize: 11, color: isHl ? "rgba(232,200,140,0.9)" : "rgba(255,255,255,0.4)", fontFamily: "'DM Sans', sans-serif", fontWeight: isHl ? 600 : 400 }}>
+              {d.label}
+            </div>
+            <div style={{ width: barW, height: 18, position: "relative", background: "rgba(255,255,255,0.04)", borderRadius: 3 }}>
+              <div style={{ position: "absolute", left: "50%", top: 0, width: 1, height: "100%", background: "rgba(255,255,255,0.12)" }} />
+              <div style={Object.assign({
+                position: "absolute",
+                height: "100%",
+                borderRadius: 3,
+                transition: "all 0.3s",
+              }, isNeg
+                ? { right: "50%", width: (pct / 2) + "%", background: isHl ? "rgba(210,90,70,0.7)" : "rgba(210,90,70,0.4)" }
+                : { left: "50%", width: (pct / 2) + "%", background: isHl ? "rgba(70,140,210,0.7)" : "rgba(70,140,210,0.4)" }
+              )} />
+            </div>
+            <div style={{
+              width: 50, fontSize: 11, fontWeight: 600,
+              fontFamily: "'IBM Plex Mono', monospace",
+              color: isHl ? "rgba(232,200,140,0.9)" : (d.value > 0 ? "rgba(100,170,240,0.7)" : "rgba(240,110,90,0.7)"),
+            }}>
+              {d.value > 0 ? "+" : ""}{d.value.toFixed(3)}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-const QUIZ_SCENARIOS = [
-  {
-    question: "A study finds that countries with more cell phone towers have higher cancer rates. A colleague suggests cell towers cause cancer. What\u2019s a likely confounder?",
-    options: ["Cell tower height", "Population density", "Cell phone brand", "Tower color"],
-    correct: 1,
-    explanation: "Population density drives both variables: densely populated areas need more cell towers AND have more cancer diagnoses simply because more people are counted. This is a classic example of a variable that creates a spurious correlation."
-  },
-  {
-    question: "A policy analyst finds that states with more gun laws have MORE gun deaths. They conclude gun laws increase deaths. What\u2019s a likely confounder?",
-    options: ["Number of gun stores", "Baseline gun violence rate", "State population", "Weather"],
-    correct: 1,
-    explanation: "States with high baseline gun violence are more likely to pass gun laws in response. The pre-existing violence rate confounds the relationship \u2014 it causes both more legislation AND more deaths. This is a policy-relevant case of reverse causality plus confounding."
-  },
-  {
-    question: "Research shows children who eat breakfast score higher on tests. A school board wants to mandate breakfast programs. What confounder should they consider?",
-    options: ["Type of cereal", "Household income/stability", "School bus schedule", "Lunchroom size"],
-    correct: 1,
-    explanation: "Household income and family stability affect both breakfast-eating habits and academic performance. Children from more resourced, stable homes are more likely to eat breakfast AND have other academic advantages. The true effect of breakfast on scores may be smaller than the naive estimate suggests."
-  },
-  {
-    question: "Data shows cities with more bike lanes have lower obesity rates. What variable likely confounds this relationship?",
-    options: ["Road width", "Urban density & demographics", "Bike lane color", "Number of bike shops"],
-    correct: 1,
-    explanation: "Cities that invest in bike infrastructure tend to be wealthier, more educated, and more health-conscious communities. These demographic factors independently reduce obesity rates, making bike lanes appear more effective than they may be on their own."
-  },
-];
+function App() {
+  const [activeScenario, setActiveScenario] = useState(0);
+  const scenario = CONFOUNDING_SCENARIOS[activeScenario];
 
-function ConfoundingTool() {
-  const [selectedScenario, setSelectedScenario] = useState(0);
-  const [showConfounder, setShowConfounder] = useState(false);
-  const [controlled, setControlled] = useState(false);
-  const [activeTab, setActiveTab] = useState("explore");
-  const [quizIndex, setQuizIndex] = useState(0);
-  const [quizAnswer, setQuizAnswer] = useState(null);
-  const [quizScore, setQuizScore] = useState(0);
-  const [quizDone, setQuizDone] = useState(false);
-
-  const scenario = SCENARIOS[selectedScenario];
-  const data = useMemo(() => generateData(scenario), [scenario]);
-  const naive = useMemo(() => linearRegression(data, "x"), [data]);
-  const multi = useMemo(() => multipleRegression(data), [data]);
-  const maxAbs = useMemo(() => Math.max(Math.abs(naive.slope), Math.abs(multi.slopeX), 0.5), [naive, multi]);
-
-  const handleQuizAnswer = (idx) => {
-    if (quizAnswer !== null) return;
-    setQuizAnswer(idx);
-    if (idx === QUIZ_SCENARIOS[quizIndex].correct) setQuizScore((s) => s + 1);
-  };
-
-  const nextQuiz = () => {
-    if (quizIndex < QUIZ_SCENARIOS.length - 1) { setQuizIndex((i) => i + 1); setQuizAnswer(null); }
-    else setQuizDone(true);
-  };
-
-  const resetQuiz = () => { setQuizIndex(0); setQuizAnswer(null); setQuizScore(0); setQuizDone(false); };
+  const corrWithAbsentee = VARS
+    .filter(v => v.key !== "absentee")
+    .map(v => ({ key: v.key, label: v.label, value: CORR[v.key].absentee }))
+    .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
 
   return (
-    <div style={{ minHeight: "100vh", background: "linear-gradient(160deg, #0d1117 0%, #111822 40%, #0f1a24 100%)", color: "#e0e8f0", fontFamily: "'DM Sans', sans-serif", padding: "24px 16px" }}>
+    <div style={{
+      minHeight: "100vh",
+      background: "linear-gradient(165deg, #10141a 0%, #161c26 50%, #111820 100%)",
+      color: "#d8e0ea",
+      fontFamily: "'DM Sans', sans-serif",
+      padding: "24px 16px",
+    }}>
+
       {/* Header */}
-      <div style={{ maxWidth: 900, margin: "0 auto 28px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: "linear-gradient(135deg, rgba(100,140,180,0.3), rgba(255,180,80,0.2))", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>{"\u26A1"}</div>
-          <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, fontFamily: "'Playfair Display', serif", background: "linear-gradient(135deg, #c8daf0, #8ab4e0)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-            Confounders in Regression
-          </h1>
-        </div>
-        <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", margin: 0, paddingLeft: 48 }}>
-          Interactive guide &middot; Why correlation &ne; causation and how confounders create misleading estimates
+      <div style={{ maxWidth: 960, margin: "0 auto 32px" }}>
+        <p style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "rgba(255,255,255,0.3)", marginBottom: 6 }}>
+          Dataset Analysis &middot; sim_data.csv &middot; n = 1,000
+        </p>
+        <h1 style={{
+          fontSize: 30, fontWeight: 800, margin: "0 0 8px",
+          fontFamily: "'Crimson Pro', serif",
+          background: "linear-gradient(135deg, #e8d5c0, #c0a888)",
+          WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
+        }}>
+          What Predicts Absenteeism?
+        </h1>
+        <p style={{ fontSize: 14, color: "rgba(255,255,255,0.4)", margin: 0, lineHeight: 1.6 }}>
+          Absenteeism is the outcome of interest. This overview maps which variables predict it, which relationships are confounded, and how naive estimates can mislead policy conclusions.
         </p>
       </div>
 
-      {/* Tabs */}
-      <div style={{ maxWidth: 900, margin: "0 auto 20px", display: "flex", gap: 4 }}>
-        {[{ id: "explore", label: "Explore Scenarios" }, { id: "concept", label: "Key Concepts" }, { id: "quiz", label: "Practice" }].map((tab) => (
-          <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
-            padding: "8px 18px", borderRadius: 6, border: "1px solid",
-            borderColor: activeTab === tab.id ? "rgba(100,140,180,0.4)" : "rgba(255,255,255,0.08)",
-            background: activeTab === tab.id ? "rgba(100,140,180,0.12)" : "transparent",
-            color: activeTab === tab.id ? "rgba(200,220,240,0.9)" : "rgba(255,255,255,0.4)",
-            cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s",
-          }}>{tab.label}</button>
-        ))}
-      </div>
+      <div style={{ maxWidth: 960, margin: "0 auto" }}>
 
-      <div style={{ maxWidth: 900, margin: "0 auto" }}>
-        {/* EXPLORE */}
-        {activeTab === "explore" && (
-          <React.Fragment>
-            <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
-              {SCENARIOS.map((s, i) => (
-                <button key={s.id} onClick={() => { setSelectedScenario(i); setShowConfounder(false); setControlled(false); }} style={{
-                  padding: "6px 14px", borderRadius: 20, border: "1px solid",
-                  borderColor: i === selectedScenario ? "rgba(100,140,180,0.5)" : "rgba(255,255,255,0.1)",
-                  background: i === selectedScenario ? "rgba(100,140,180,0.15)" : "rgba(255,255,255,0.03)",
-                  color: i === selectedScenario ? "#c8daf0" : "rgba(255,255,255,0.45)",
-                  cursor: "pointer", fontSize: 12, fontFamily: "'DM Sans', sans-serif", fontWeight: 500, transition: "all 0.2s",
+        {/* === SECTION 1: Outcome + Predictors === */}
+        <div style={{ marginBottom: 32 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 700, color: "rgba(255,255,255,0.6)", marginBottom: 14, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: 0.5 }}>
+            01 &mdash; Outcome &amp; Predictors
+          </h2>
+
+          <div style={{
+            padding: "14px 18px", borderRadius: 10, marginBottom: 10,
+            background: "rgba(232,200,140,0.06)", border: "1px solid rgba(232,200,140,0.2)",
+            display: "flex", alignItems: "center", gap: 16,
+          }}>
+            <div style={{
+              width: 40, height: 40, borderRadius: 8,
+              background: "rgba(232,200,140,0.12)", border: "1px solid rgba(232,200,140,0.3)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: 11, fontWeight: 700, color: "rgba(232,200,140,0.9)",
+              fontFamily: "'IBM Plex Mono', monospace",
+            }}>Y</div>
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "rgba(232,200,140,0.9)" }}>Absenteeism</div>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)" }}>Outcome &middot; Average days absent per student &middot; &mu; = 6.3, &sigma; = 1.5</div>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 8 }}>
+            {VARS.filter(v => v.key !== "absentee").map(v => {
+              const r = CORR[v.key].absentee;
+              return (
+                <div key={v.key} style={{
+                  padding: "10px 14px", borderRadius: 8,
+                  background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)",
                 }}>
-                  <span style={{ opacity: 0.5, marginRight: 4 }}>{s.domain}</span> {s.title}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ padding: "14px 18px", borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", marginBottom: 20, fontSize: 13, lineHeight: 1.6, color: "rgba(255,255,255,0.6)" }}>
-              {scenario.description}
-            </div>
-
-            <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap" }}>
-              <button onClick={() => { setShowConfounder(!showConfounder); if (showConfounder) setControlled(false); }} style={{
-                padding: "8px 16px", borderRadius: 8, border: "1px solid",
-                borderColor: showConfounder ? "rgba(255,180,80,0.4)" : "rgba(255,255,255,0.12)",
-                background: showConfounder ? "rgba(255,180,80,0.1)" : "rgba(255,255,255,0.04)",
-                color: showConfounder ? "rgba(255,200,120,0.9)" : "rgba(255,255,255,0.5)",
-                cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "'DM Sans', sans-serif", transition: "all 0.25s",
-              }}>
-                {showConfounder ? "\u2713" : "\u25CB"} Reveal Confounder: {scenario.confounder}
-              </button>
-              {showConfounder && (
-                <button onClick={() => setControlled(!controlled)} style={{
-                  padding: "8px 16px", borderRadius: 8, border: "1px solid",
-                  borderColor: controlled ? "rgba(100,220,160,0.4)" : "rgba(255,255,255,0.12)",
-                  background: controlled ? "rgba(100,220,160,0.1)" : "rgba(255,255,255,0.04)",
-                  color: controlled ? "rgba(100,220,160,0.9)" : "rgba(255,255,255,0.5)",
-                  cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "'DM Sans', sans-serif", transition: "all 0.25s",
-                }}>
-                  {controlled ? "\u2713" : "\u25CB"} Control for {scenario.confounder}
-                </button>
-              )}
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 280px", gap: 16 }}>
-              <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 12, padding: 16 }}>
-                <ScatterPlot data={data} width={520} height={340} showConfounder={showConfounder} scenario={scenario} controlled={controlled} />
-                <div style={{ display: "flex", gap: 16, marginTop: 10, justifyContent: "center", flexWrap: "wrap" }}>
-                  <span style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>
-                    <span style={{ display: "inline-block", width: 20, height: 3, background: controlled ? "rgba(255,100,100,0.3)" : "rgba(255,100,100,0.8)", borderRadius: 2, verticalAlign: "middle", marginRight: 4 }} />
-                    Naive estimate
-                  </span>
-                  {controlled && (
-                    <span style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>
-                      <span style={{ display: "inline-block", width: 20, height: 3, background: "rgba(100,220,160,0.9)", borderRadius: 2, verticalAlign: "middle", marginRight: 4 }} />
-                      Controlled estimate
-                    </span>
-                  )}
-                  {showConfounder && (
-                    <span style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>
-                      Point color = {scenario.confounder} level
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 12, padding: 12 }}>
-                  <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 1.5, color: "rgba(255,255,255,0.3)", marginBottom: 8 }}>Causal Diagram (DAG)</div>
-                  <DAGDiagram scenario={scenario} showConfounder={showConfounder} controlled={controlled} />
-                </div>
-
-                <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 12, padding: 14 }}>
-                  <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 1.5, color: "rgba(255,255,255,0.3)", marginBottom: 12 }}>Coefficient Estimates</div>
-                  <CoefficientBar label="Naive (biased)" value={naive.slope} color="rgba(255,100,100,0.8)" maxAbs={maxAbs} />
-                  {controlled && <CoefficientBar label="Controlled" value={multi.slopeX} color="rgba(100,220,160,0.9)" maxAbs={maxAbs} />}
-                  <div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: 8, lineHeight: 1.5 }}>
-                    True {"\u03B2"} {"\u2248"} {scenario.trueEffect >= 0 ? "+" : ""}{scenario.trueEffect.toFixed(2)}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "rgba(255,255,255,0.75)" }}>{v.label}</div>
+                    <div style={{
+                      fontSize: 11, fontWeight: 700, fontFamily: "'IBM Plex Mono', monospace",
+                      color: r > 0 ? "rgba(100,170,240,0.8)" : "rgba(240,110,90,0.8)",
+                    }}>
+                      r = {r > 0 ? "+" : ""}{r.toFixed(2)}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: 2 }}>{v.desc}</div>
+                  <div style={{ fontSize: 10, fontFamily: "'IBM Plex Mono', monospace", color: "rgba(255,255,255,0.3)", marginTop: 4 }}>
+                    &mu; = {v.mean < 1000 ? v.mean.toFixed(1) : v.mean.toLocaleString()} &middot; &sigma; = {v.sd < 1000 ? v.sd.toFixed(1) : v.sd.toLocaleString()}
                   </div>
                 </div>
+              );
+            })}
+          </div>
+        </div>
 
-                {showConfounder && (
-                  <div style={{ background: "rgba(255,180,80,0.05)", border: "1px solid rgba(255,180,80,0.15)", borderRadius: 12, padding: 14, fontSize: 12, lineHeight: 1.7, color: "rgba(255,220,180,0.7)" }}>
-                    {scenario.explanation}
-                  </div>
-                )}
-              </div>
+        {/* === SECTION 2: Correlations with Absenteeism === */}
+        <div style={{ marginBottom: 36 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 700, color: "rgba(255,255,255,0.6)", marginBottom: 4, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: 0.5 }}>
+            02 &mdash; Naive Correlations with Absenteeism
+          </h2>
+          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", marginBottom: 16 }}>
+            These are bivariate correlations &mdash; they don&rsquo;t account for confounders. Strongest predictors aren&rsquo;t necessarily the most important once confounding is addressed.
+          </p>
+
+          <div style={{
+            background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: 12, padding: 20,
+          }}>
+            <BarChart data={corrWithAbsentee} highlight="absentee" />
+            <div style={{ marginTop: 14, fontSize: 11, color: "rgba(255,255,255,0.3)", lineHeight: 1.6 }}>
+              Income (r = &minus;0.48) and Free Lunch % (r = +0.41) are the strongest bivariate predictors. But these two variables are themselves correlated (r = &minus;0.41), raising an immediate confounding concern. Score Change (r = &minus;0.02) shows almost no linear relationship with absenteeism.
             </div>
-          </React.Fragment>
-        )}
+          </div>
+        </div>
 
-        {/* CONCEPTS */}
-        {activeTab === "concept" && (
-          <div style={{ display: "grid", gap: 16 }}>
+        {/* === SECTION 3: Cross-Predictor Correlations === */}
+        <div style={{ marginBottom: 36 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 700, color: "rgba(255,255,255,0.6)", marginBottom: 4, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: 0.5 }}>
+            03 &mdash; Cross-Predictor Correlations
+          </h2>
+          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", marginBottom: 16 }}>
+            When predictors are correlated with each other AND with absenteeism, confounding is likely. Strong cross-correlations flagged below.
+          </p>
+
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ borderCollapse: "collapse", margin: "0 auto" }}>
+              <thead>
+                <tr>
+                  <td style={{ width: 80 }}></td>
+                  {VARS.map(v => (
+                    <td key={v.key} style={{
+                      padding: "6px 2px", fontSize: 9, fontWeight: 600, textAlign: "center",
+                      color: v.key === "absentee" ? "rgba(232,200,140,0.7)" : "rgba(255,255,255,0.4)",
+                      fontFamily: "'IBM Plex Mono', monospace", width: 66,
+                    }}>
+                      {v.key === "absentee" ? "absent." : (v.label.length > 8 ? v.key : v.label)}
+                    </td>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {VARS.map(row => (
+                  <tr key={row.key}>
+                    <td style={{
+                      padding: "3px 6px", fontSize: 9, fontWeight: 600, textAlign: "right",
+                      color: row.key === "absentee" ? "rgba(232,200,140,0.7)" : "rgba(255,255,255,0.4)",
+                      fontFamily: "'IBM Plex Mono', monospace",
+                    }}>
+                      {row.key === "absentee" ? "absent." : (row.label.length > 8 ? row.key : row.label)}
+                    </td>
+                    {VARS.map(col => {
+                      const r = CORR[row.key][col.key];
+                      const isDiag = row.key === col.key;
+                      const isOutcomeRow = row.key === "absentee" || col.key === "absentee";
+                      return (
+                        <td key={col.key} style={{ padding: 0 }}>
+                          <div style={{
+                            width: 58, height: 32, display: "flex", alignItems: "center", justifyContent: "center",
+                            borderRadius: 3, margin: 2,
+                            background: isDiag ? "rgba(255,255,255,0.06)" : corrColor(r),
+                            border: isOutcomeRow && !isDiag ? "1px solid rgba(232,200,140,0.15)" : "1px solid transparent",
+                            fontSize: 10, fontWeight: isDiag ? 400 : (Math.abs(r) > 0.4 ? 700 : 500),
+                            color: isDiag ? "rgba(255,255,255,0.2)" : corrText(r),
+                            fontFamily: "'IBM Plex Mono', monospace",
+                          }}>
+                            {isDiag ? "\u2014" : (r > 0 ? "+" : "") + r.toFixed(2)}
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
             {[
-              { title: "What is a Confounder?", content: "A confounder (Z) is a variable that causally influences BOTH the treatment/predictor (X) and the outcome (Y). It creates a spurious statistical association between X and Y that doesn't reflect a true causal effect. In a DAG: Z \u2192 X and Z \u2192 Y. This creates a \u2018backdoor path\u2019 from X to Y through Z.", color: "rgba(255,180,80,0.15)", border: "rgba(255,180,80,0.25)" },
-              { title: "Omitted Variable Bias", content: "When a confounder is left out of a regression, the coefficient on X absorbs the indirect effect through Z. This is omitted variable bias: \u03B2\u0302\u2093 = \u03B2\u2093 + \u03B2\u1D64 \u00D7 (correlation between X and Z). The bias direction depends on the signs of these relationships. A positive confounder effect on both X and Y creates upward bias.", color: "rgba(100,140,180,0.15)", border: "rgba(100,140,180,0.25)" },
-              { title: "How Controlling Helps", content: "Including the confounder Z in a multiple regression \u2018blocks the backdoor path.\u2019 The coefficient on X now estimates the direct effect of X on Y, holding Z constant. In the scatter plot, this is equivalent to comparing observations with similar Z values. The controlled estimate is closer to the true causal effect.", color: "rgba(100,220,160,0.1)", border: "rgba(100,220,160,0.2)" },
-              { title: "Three Criteria for a Confounder", content: "A variable Z is a confounder of the X \u2192 Y relationship if: (1) Z is associated with X (it predicts the treatment), (2) Z causally affects Y (it independently influences the outcome), and (3) Z is NOT on the causal path from X to Y (it\u2019s not a mediator). All three must hold. A variable that only predicts X, or only affects Y, is not a confounder.", color: "rgba(180,140,220,0.1)", border: "rgba(180,140,220,0.2)" },
-              { title: "Confounder vs. Mediator vs. Collider", content: "Confounder: Z \u2192 X, Z \u2192 Y (control for it). Mediator: X \u2192 Z \u2192 Y (don\u2019t control \u2014 it\u2019s the mechanism). Collider: X \u2192 Z \u2190 Y (don\u2019t control \u2014 it introduces bias). In policy analysis, distinguishing these is critical: controlling for a mediator removes the effect you\u2019re trying to measure, and controlling for a collider creates spurious associations.", color: "rgba(220,160,100,0.1)", border: "rgba(220,160,100,0.2)" },
-              { title: "Policy Implications", content: "In policy evaluation, uncontrolled confounders can make harmful policies look effective (or vice versa). This is why randomized experiments are the gold standard \u2014 randomization breaks the link between Z and X. When experiments aren\u2019t possible, methods like instrumental variables, difference-in-differences, and regression discontinuity try to address confounding.", color: "rgba(100,180,160,0.1)", border: "rgba(100,180,160,0.2)" },
-            ].map((card, i) => (
-              <div key={i} style={{ padding: "16px 20px", borderRadius: 12, background: card.color, border: `1px solid ${card.border}` }}>
-                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8, color: "rgba(255,255,255,0.85)" }}>{card.title}</div>
-                <div style={{ fontSize: 13, lineHeight: 1.75, color: "rgba(255,255,255,0.6)" }}>{card.content}</div>
-              </div>
+              { a: "nonwhite", al: "% Non-White", b: "lunch", bl: "Lunch %", r: 0.73, note: "strongest" },
+              { a: "income", al: "Income", b: "GPA", bl: "GPA", r: 0.62, note: "" },
+              { a: "income", al: "Income", b: "IEP", bl: "IEP %", r: 0.55, note: "" },
+              { a: "lunch", al: "Lunch %", b: "GPA", bl: "GPA", r: -0.49, note: "" },
+            ].map(function(item) {
+              return (
+                <div key={item.a + item.b} style={{
+                  padding: "5px 10px", borderRadius: 6, fontSize: 10,
+                  fontFamily: "'IBM Plex Mono', monospace",
+                  background: corrColor(item.r), color: "#fff", fontWeight: 600,
+                }}>
+                  {item.al} &harr; {item.bl}: {item.r > 0 ? "+" : ""}{item.r.toFixed(2)} {item.note && <span style={{ opacity: 0.6 }}>&larr; {item.note}</span>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* === SECTION 4: Confounding Scenarios === */}
+        <div style={{ marginBottom: 32 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 700, color: "rgba(255,255,255,0.6)", marginBottom: 4, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: 0.5 }}>
+            04 &mdash; Confounding Relationships
+          </h2>
+          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", marginBottom: 16 }}>
+            Four key predictor &rarr; absenteeism relationships where a confounder distorts the naive estimate
+          </p>
+
+          <div style={{ display: "flex", gap: 6, marginBottom: 18, flexWrap: "wrap" }}>
+            {CONFOUNDING_SCENARIOS.map((s, i) => (
+              <button key={s.id} onClick={() => setActiveScenario(i)} style={{
+                padding: "7px 14px", borderRadius: 6, border: "1px solid",
+                borderColor: i === activeScenario ? s.color + "66" : "rgba(255,255,255,0.08)",
+                background: i === activeScenario ? s.color + "15" : "rgba(255,255,255,0.02)",
+                color: i === activeScenario ? s.color : "rgba(255,255,255,0.4)",
+                cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "'DM Sans', sans-serif",
+                transition: "all 0.2s",
+              }}>
+                {s.title}
+              </button>
             ))}
           </div>
-        )}
 
-        {/* QUIZ */}
-        {activeTab === "quiz" && (
-          <div>
-            {!quizDone ? (
-              <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 12, padding: 24 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-                  <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: 1.5 }}>Question {quizIndex + 1} of {QUIZ_SCENARIOS.length}</span>
-                  <span style={{ fontSize: 12, color: "rgba(100,220,160,0.7)", fontFamily: "'DM Mono', monospace" }}>Score: {quizScore}/{quizIndex + (quizAnswer !== null ? 1 : 0)}</span>
+          <div style={{
+            display: "grid", gridTemplateColumns: "240px 1fr", gap: 16,
+            background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: 12, padding: 20,
+          }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 1.5, color: "rgba(255,255,255,0.3)", marginBottom: 8 }}>
+                Causal Diagram
+              </div>
+              <DAG scenario={scenario} size={230} />
+            </div>
+
+            <div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 4 }}>
+                <h3 style={{ fontSize: 18, fontWeight: 700, margin: 0, fontFamily: "'Crimson Pro', serif", color: "rgba(255,255,255,0.85)" }}>
+                  {scenario.title}
+                </h3>
+                <span style={{ fontSize: 12, color: scenario.color, fontWeight: 600 }}>{scenario.subtitle}</span>
+              </div>
+
+              <p style={{ fontSize: 13, lineHeight: 1.75, color: "rgba(255,255,255,0.55)", margin: "12px 0 14px" }}>
+                {scenario.description}
+              </p>
+
+              <div style={{
+                padding: "12px 16px", borderRadius: 8,
+                background: scenario.color + "0a", border: "1px solid " + scenario.color + "25",
+                marginBottom: 10,
+              }}>
+                <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 1, color: scenario.color, marginBottom: 8, fontWeight: 600 }}>
+                  Correlation Evidence
                 </div>
-                <div style={{ fontSize: 15, lineHeight: 1.7, color: "rgba(255,255,255,0.8)", marginBottom: 24 }}>{QUIZ_SCENARIOS[quizIndex].question}</div>
-                <div style={{ display: "grid", gap: 10, marginBottom: 20 }}>
-                  {QUIZ_SCENARIOS[quizIndex].options.map((opt, i) => {
-                    const isCorrect = i === QUIZ_SCENARIOS[quizIndex].correct;
-                    const isSelected = quizAnswer === i;
-                    const revealed = quizAnswer !== null;
-                    let bg = "rgba(255,255,255,0.03)", border = "rgba(255,255,255,0.08)", col = "rgba(255,255,255,0.6)";
-                    if (revealed && isCorrect) { bg = "rgba(100,220,160,0.1)"; border = "rgba(100,220,160,0.4)"; col = "rgba(100,220,160,0.9)"; }
-                    else if (revealed && isSelected && !isCorrect) { bg = "rgba(255,100,100,0.08)"; border = "rgba(255,100,100,0.3)"; col = "rgba(255,100,100,0.8)"; }
+                <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                  {[
+                    { label: "Z\u2194X: " + VARS.find(v=>v.key===scenario.z).label + " \u2194 " + VARS.find(v=>v.key===scenario.x).label, val: CORR[scenario.z][scenario.x] },
+                    { label: "Z\u2194Y: " + VARS.find(v=>v.key===scenario.z).label + " \u2194 Absenteeism", val: CORR[scenario.z][scenario.y] },
+                    { label: "X\u2194Y: " + VARS.find(v=>v.key===scenario.x).label + " \u2194 Absenteeism (naive)", val: CORR[scenario.x][scenario.y] },
+                  ].map(function(item) {
                     return (
-                      <button key={i} onClick={() => handleQuizAnswer(i)} style={{
-                        padding: "12px 16px", borderRadius: 8, border: `1px solid ${border}`, background: bg,
-                        color: col, cursor: revealed ? "default" : "pointer", fontSize: 13, textAlign: "left",
-                        fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s",
-                      }}>
-                        <span style={{ fontWeight: 600, marginRight: 8, opacity: 0.4 }}>{String.fromCharCode(65 + i)}.</span>{opt}
-                      </button>
+                      <div key={item.label}>
+                        <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 2 }}>{item.label}</div>
+                        <div style={{
+                          fontSize: 16, fontWeight: 700, fontFamily: "'IBM Plex Mono', monospace",
+                          color: item.val > 0 ? "rgba(100,170,240,0.9)" : "rgba(240,110,90,0.9)",
+                        }}>
+                          r = {item.val > 0 ? "+" : ""}{item.val.toFixed(3)}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
-                {quizAnswer !== null && (
-                  <div style={{ marginTop: 16 }}>
-                    <div style={{
-                      padding: "14px 18px", borderRadius: 10,
-                      background: quizAnswer === QUIZ_SCENARIOS[quizIndex].correct ? "rgba(100,220,160,0.06)" : "rgba(255,180,80,0.06)",
-                      border: `1px solid ${quizAnswer === QUIZ_SCENARIOS[quizIndex].correct ? "rgba(100,220,160,0.2)" : "rgba(255,180,80,0.2)"}`,
-                      fontSize: 13, lineHeight: 1.7, color: "rgba(255,255,255,0.6)", marginBottom: 16,
-                    }}>{QUIZ_SCENARIOS[quizIndex].explanation}</div>
-                    <button onClick={nextQuiz} style={{
-                      padding: "8px 20px", borderRadius: 8, background: "rgba(100,140,180,0.15)",
-                      border: "1px solid rgba(100,140,180,0.3)", color: "rgba(200,220,240,0.9)",
-                      cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans', sans-serif",
-                    }}>{quizIndex < QUIZ_SCENARIOS.length - 1 ? "Next Question \u2192" : "See Results"}</button>
-                  </div>
-                )}
               </div>
-            ) : (
-              <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 12, padding: 32, textAlign: "center" }}>
-                <div style={{ fontSize: 48, marginBottom: 12 }}>{quizScore === QUIZ_SCENARIOS.length ? "\uD83C\uDFAF" : quizScore >= QUIZ_SCENARIOS.length / 2 ? "\uD83D\uDC4D" : "\uD83D\uDCDA"}</div>
-                <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 8, fontFamily: "'Playfair Display', serif", color: "rgba(200,220,240,0.9)" }}>{quizScore} / {QUIZ_SCENARIOS.length} Correct</div>
-                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.45)", marginBottom: 20 }}>
-                  {quizScore === QUIZ_SCENARIOS.length ? "Perfect \u2014 you've got a strong grasp of confounding."
-                    : quizScore >= QUIZ_SCENARIOS.length / 2 ? "Good foundation. Review the Explore tab for scenarios you found tricky."
-                    : "Try exploring the scenarios in the Explore tab to build intuition, then retry."}
-                </p>
-                <button onClick={resetQuiz} style={{
-                  padding: "10px 24px", borderRadius: 8, background: "rgba(100,140,180,0.15)",
-                  border: "1px solid rgba(100,140,180,0.3)", color: "rgba(200,220,240,0.9)",
-                  cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans', sans-serif",
-                }}>Try Again</button>
+
+              <div style={{
+                padding: "10px 14px", borderRadius: 8,
+                background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)",
+                fontSize: 12, color: "rgba(255,255,255,0.5)", marginBottom: 10,
+              }}>
+                <span style={{ fontWeight: 700, color: scenario.color }}>Bias: </span>
+                {scenario.bias_direction}
               </div>
-            )}
+
+              <div style={{
+                padding: "10px 14px", borderRadius: 8,
+                background: "rgba(232,200,140,0.04)", border: "1px solid rgba(232,200,140,0.12)",
+                fontSize: 12, lineHeight: 1.6, color: "rgba(232,200,140,0.6)",
+              }}>
+                <span style={{ fontWeight: 700, color: "rgba(232,200,140,0.8)" }}>Policy implication: </span>
+                {scenario.policy_note}
+              </div>
+            </div>
           </div>
-        )}
+        </div>
+
+        {/* === SECTION 5: What Data Can & Can't Tell Us === */}
+        <div style={{ marginBottom: 32 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 700, color: "rgba(255,255,255,0.6)", marginBottom: 4, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: 0.5 }}>
+            05 &mdash; What Data Can &amp; Can&rsquo;t Tell Us About Confounders
+          </h2>
+          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", marginBottom: 16 }}>
+            Confounding is a causal concept. Data can provide evidence consistent with confounding, but it cannot confirm it alone.
+          </p>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            {/* CAN column */}
+            <div style={{
+              background: "rgba(100,200,160,0.04)", border: "1px solid rgba(100,200,160,0.15)",
+              borderRadius: 12, padding: 20,
+            }}>
+              <div style={{
+                fontSize: 12, fontWeight: 700, color: "rgba(100,200,160,0.9)",
+                textTransform: "uppercase", letterSpacing: 1.5, marginBottom: 14,
+                display: "flex", alignItems: "center", gap: 8,
+              }}>
+                <span style={{
+                  display: "inline-flex", alignItems: "center", justifyContent: "center",
+                  width: 22, height: 22, borderRadius: 6,
+                  background: "rgba(100,200,160,0.15)", fontSize: 12,
+                }}>&#10003;</span>
+                What data CAN show
+              </div>
+              {[
+                { title: "Necessary conditions are met", text: "Z correlates with X, Z correlates with Y, and controlling for Z changes the coefficient on X. If any of these fail, Z is probably not a confounder of X \u2192 Y." },
+                { title: "Rule out candidate confounders", text: "If a proposed confounder shows no association with X or with Y in the data, you can set it aside. The correlation matrix is a useful screening tool." },
+                { title: "Estimate the magnitude of bias", text: "By comparing coefficients with and without Z, you can quantify how much the estimate changes. Large shifts signal that confounding may be substantial." },
+                { title: "Flag suspicious cross-predictor correlations", text: "Strong correlations between predictors (e.g., nonwhite \u2194 lunch at r = 0.73) are a red flag that at least one of these variables may confound the other\u2019s relationship with Y." },
+              ].map((item, i) => (
+                <div key={i} style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "rgba(255,255,255,0.7)", marginBottom: 3 }}>{item.title}</div>
+                  <div style={{ fontSize: 12, lineHeight: 1.65, color: "rgba(255,255,255,0.4)" }}>{item.text}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* CANNOT column */}
+            <div style={{
+              background: "rgba(220,110,90,0.04)", border: "1px solid rgba(220,110,90,0.15)",
+              borderRadius: 12, padding: 20,
+            }}>
+              <div style={{
+                fontSize: 12, fontWeight: 700, color: "rgba(220,110,90,0.9)",
+                textTransform: "uppercase", letterSpacing: 1.5, marginBottom: 14,
+                display: "flex", alignItems: "center", gap: 8,
+              }}>
+                <span style={{
+                  display: "inline-flex", alignItems: "center", justifyContent: "center",
+                  width: 22, height: 22, borderRadius: 6,
+                  background: "rgba(220,110,90,0.15)", fontSize: 12,
+                }}>&#10007;</span>
+                What data CANNOT tell us
+              </div>
+              {[
+                { title: "The direction of causal arrows", text: "Income and absenteeism are correlated (r = \u22120.48). But does low income cause high absenteeism, or do attendance problems reduce household income? The correlation is identical either way." },
+                { title: "Whether Z is a confounder, mediator, or collider", text: "Three different causal structures produce the same pattern of correlations: Z \u2192 X, Z \u2192 Y (confounder); X \u2192 Z \u2192 Y (mediator); X \u2192 Z \u2190 Y (collider). Only domain knowledge can distinguish them." },
+                { title: "That no unmeasured confounders exist", text: "Controlling for observed confounders doesn\u2019t guarantee an unbiased estimate. There may be variables not in the dataset (e.g., parental engagement, neighborhood safety) that confound the relationship." },
+                { title: "Causal effects from observational data", text: "Even with every confounder controlled, observational analysis yields associations, not proven causal effects. True causal identification requires either randomization or a credible quasi-experimental design." },
+              ].map((item, i) => (
+                <div key={i} style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "rgba(255,255,255,0.7)", marginBottom: 3 }}>{item.title}</div>
+                  <div style={{ fontSize: 12, lineHeight: 1.65, color: "rgba(255,255,255,0.4)" }}>{item.text}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Key insight box */}
+          <div style={{
+            marginTop: 14, padding: "16px 20px", borderRadius: 10,
+            background: "rgba(200,180,140,0.05)", border: "1px solid rgba(200,180,140,0.15)",
+          }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "rgba(200,180,140,0.8)", marginBottom: 6 }}>
+              The bottom line for your analysis
+            </div>
+            <div style={{ fontSize: 13, lineHeight: 1.75, color: "rgba(255,255,255,0.5)" }}>
+              Identifying a confounder requires <span style={{ fontWeight: 600, color: "rgba(255,255,255,0.7)" }}>two things working together</span>: (1) <span style={{ color: "rgba(100,200,160,0.8)" }}>data patterns</span> consistent with confounding (the correlations check out), and (2) <span style={{ color: "rgba(232,200,140,0.8)" }}>domain knowledge</span> that justifies the causal structure (you can explain <em>why</em> Z causes both X and Y, and <em>why</em> Z is not on the causal path from X to Y). Neither is sufficient alone. A strong correlation between two predictors is a red flag, but the argument that one confounds the other must come from substantive reasoning about how these variables work in the real world.
+            </div>
+          </div>
+
+          {/* Prediction vs inference callout */}
+          <div style={{
+            marginTop: 14, padding: "16px 20px", borderRadius: 10,
+            background: "rgba(100,140,200,0.05)", border: "1px solid rgba(100,140,200,0.15)",
+          }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "rgba(130,170,230,0.8)", marginBottom: 6 }}>
+              Why this matters: prediction vs. inference
+            </div>
+            <div style={{ fontSize: 13, lineHeight: 1.75, color: "rgba(255,255,255,0.5)" }}>
+              For <span style={{ fontWeight: 600, color: "rgba(130,170,230,0.8)" }}>prediction</span> (e.g., flagging schools at risk of high absenteeism), confounders matter less &mdash; a model with correlated predictors can still predict well, even if the coefficients are biased. For <span style={{ fontWeight: 600, color: "rgba(232,200,140,0.8)" }}>inference</span> (e.g., asking &ldquo;would expanding free lunch programs reduce absenteeism?&rdquo;), confounders are critical &mdash; a biased coefficient leads directly to a wrong policy conclusion. The same dataset can serve both purposes, but the analytical requirements are very different.
+            </div>
+          </div>
+
+          {/* Same data, different DAG exercise */}
+          <div style={{
+            marginTop: 14, padding: "16px 20px", borderRadius: 10,
+            background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)",
+          }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "rgba(255,255,255,0.55)", marginBottom: 8 }}>
+              Exercise: Same data, different stories
+            </div>
+            <div style={{ fontSize: 13, lineHeight: 1.75, color: "rgba(255,255,255,0.45)", marginBottom: 12 }}>
+              Consider the three variables: <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12 }}>income</span>, <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12 }}>lunch</span>, and <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12 }}>absentee</span>. The correlations are:
+            </div>
+            <div style={{ display: "flex", gap: 20, marginBottom: 14, flexWrap: "wrap" }}>
+              {[
+                { pair: "income \u2194 lunch", r: -0.41 },
+                { pair: "income \u2194 absentee", r: -0.48 },
+                { pair: "lunch \u2194 absentee", r: +0.41 },
+              ].map(function(item) {
+                return (
+                  <div key={item.pair} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12 }}>
+                    <span style={{ color: "rgba(255,255,255,0.4)" }}>{item.pair}: </span>
+                    <span style={{ color: item.r > 0 ? "rgba(100,170,240,0.8)" : "rgba(240,110,90,0.8)", fontWeight: 600 }}>
+                      {item.r > 0 ? "+" : ""}{item.r.toFixed(2)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: 13, lineHeight: 1.75, color: "rgba(255,255,255,0.45)" }}>
+              These exact same correlations are consistent with at least three causal stories:
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginTop: 12 }}>
+              {[
+                {
+                  label: "Story A: Income confounds",
+                  dag: "Income \u2192 Lunch\nIncome \u2192 Absentee",
+                  implication: "Lunch % has no direct effect. Control for income.",
+                  color: "rgba(100,200,160,0.6)",
+                },
+                {
+                  label: "Story B: Lunch mediates",
+                  dag: "Income \u2192 Lunch \u2192 Absentee",
+                  implication: "Lunch % transmits income\u2019s effect. Don\u2019t control for it if you want the total income effect.",
+                  color: "rgba(130,170,230,0.6)",
+                },
+                {
+                  label: "Story C: Both cause both",
+                  dag: "Income \u2192 Absentee\nLunch \u2192 Absentee\nIncome \u2192 Lunch",
+                  implication: "Both have direct effects. Include both in the model.",
+                  color: "rgba(232,200,140,0.6)",
+                },
+              ].map(function(story, i) {
+                return (
+                  <div key={i} style={{
+                    padding: "12px 14px", borderRadius: 8,
+                    background: "rgba(255,255,255,0.02)", border: "1px solid " + story.color + "30",
+                  }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: story.color, marginBottom: 6 }}>{story.label}</div>
+                    <div style={{
+                      fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, lineHeight: 1.6,
+                      color: "rgba(255,255,255,0.4)", whiteSpace: "pre-line", marginBottom: 8,
+                    }}>{story.dag}</div>
+                    <div style={{ fontSize: 11, lineHeight: 1.5, color: "rgba(255,255,255,0.35)", fontStyle: "italic" }}>
+                      {story.implication}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ marginTop: 12, fontSize: 12, color: "rgba(255,255,255,0.35)", lineHeight: 1.6 }}>
+              The data cannot distinguish between these stories. Only your knowledge of how school funding, poverty, and attendance work in the real world can tell you which DAG is most plausible. <span style={{ fontWeight: 600, color: "rgba(255,255,255,0.5)" }}>This is why domain knowledge is not optional in causal analysis.</span>
+            </div>
+          </div>
+        </div>
+
+        {/* === SECTION 6: Writing Template === */}
+        <div style={{ marginBottom: 32 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 700, color: "rgba(255,255,255,0.6)", marginBottom: 4, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: 0.5 }}>
+            06 &mdash; Describing Confounders in Your Analysis
+          </h2>
+          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", marginBottom: 16 }}>
+            Template for writing about confounders when analyzing what predicts absenteeism
+          </p>
+
+          <div style={{
+            background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: 12, padding: 24,
+          }}>
+            <div style={{
+              padding: "16px 20px", borderRadius: 10,
+              background: "rgba(200,180,140,0.06)", border: "1px solid rgba(200,180,140,0.15)",
+              fontFamily: "'IBM Plex Mono', monospace",
+              fontSize: 13, lineHeight: 2.1, color: "rgba(255,255,255,0.6)",
+            }}>
+              <span style={{ color: "rgba(200,180,140,0.5)" }}>1.</span> <span style={{ color: "rgba(200,180,140,0.8)" }}>Identify:</span> &ldquo;<span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[Z]</span> confounds the relationship between <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[X]</span> and absenteeism.&rdquo;<br/>
+              <span style={{ color: "rgba(200,180,140,0.5)" }}>2.</span> <span style={{ color: "rgba(200,180,140,0.8)" }}>Z &rarr; X:</span> &ldquo;<span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[Z]</span> predicts <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[X]</span> because <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[mechanism]</span> (r = <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[value]</span>).&rdquo;<br/>
+              <span style={{ color: "rgba(200,180,140,0.5)" }}>3.</span> <span style={{ color: "rgba(200,180,140,0.8)" }}>Z &rarr; Y:</span> &ldquo;<span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[Z]</span> also independently affects absenteeism because <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[mechanism]</span> (r = <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[value]</span>).&rdquo;<br/>
+              <span style={{ color: "rgba(200,180,140,0.5)" }}>4.</span> <span style={{ color: "rgba(200,180,140,0.8)" }}>Bias:</span> &ldquo;Without controlling for <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[Z]</span>, we would <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[over/underestimate]</span> the effect of <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[X]</span> on absenteeism.&rdquo;<br/>
+              <span style={{ color: "rgba(200,180,140,0.5)" }}>5.</span> <span style={{ color: "rgba(200,180,140,0.8)" }}>Not a mediator:</span> &ldquo;<span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[Z]</span> is not caused by <span style={{ fontStyle: "italic", color: "rgba(255,255,255,0.3)" }}>[X]</span>, so it is a confounder, not a mediator.&rdquo;
+            </div>
+
+            <div style={{ marginTop: 16 }}>
+              <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 1, color: "rgba(255,255,255,0.3)", marginBottom: 8 }}>
+                Filled example
+              </div>
+              <div style={{
+                padding: "14px 18px", borderRadius: 8,
+                background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
+                fontSize: 13, lineHeight: 1.8, color: "rgba(255,255,255,0.55)",
+              }}>
+                <span style={{ fontWeight: 600, color: "rgba(200,180,140,0.8)" }}>Income</span> confounds the relationship between <span style={{ fontWeight: 600 }}>Free Lunch %</span> and absenteeism.
+                Income predicts free lunch eligibility because lower-income families qualify for subsidized meals (r = &minus;0.41).
+                Income also independently affects absenteeism because families with fewer economic resources face more barriers to school attendance &mdash; transportation, health care, housing instability (r = &minus;0.48).
+                Without controlling for income, we would <span style={{ fontWeight: 600, color: "#5a9ee8" }}>overestimate</span> the effect of free lunch % on absenteeism, since both variables are driven by the same underlying economic conditions.
+                Income is not caused by free lunch eligibility, so it is a confounder, not a mediator.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ textAlign: "center", padding: "20px 0", fontSize: 11, color: "rgba(255,255,255,0.2)" }}>
+          Correlations computed on n = 995 complete cases &middot; All relationships shown are observational, not causal
+        </div>
       </div>
     </div>
   );
 }
 
-ReactDOM.render(React.createElement(ConfoundingTool), document.getElementById("root"));
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
 </script>
 </body>
 </html>
